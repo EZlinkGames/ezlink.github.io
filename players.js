@@ -4355,3 +4355,33 @@ function sbHandoff() {
 }
 // run once everything has loaded, so every part of the game is ready when the account opens
 if (document.readyState === 'complete') sbHandoff(); else addEventListener('load', sbHandoff);
+
+// ----- SakuraBox: share the signed-in player's save code -----
+// While someone is signed in, "sakurabox.link.smash" holds {"name","code","at"} with their current save code.
+// It's rewritten whenever the code changes (sign in, unlocks, new names/tags, stats). Signing out (Switch account)
+// or playing as Guest removes it.
+const SB_LINK = 'sakurabox.link.smash';
+let sbLastCode = null;
+function sbShare() {
+  try {
+    if (!user || !accounts[String(user).toLowerCase()] || scr === 'account') {
+      if (sbLastCode !== '') { localStorage.removeItem(SB_LINK); sbLastCode = ''; }
+      return;
+    }
+    const code = makeSaveCode();
+    if (code === sbLastCode && localStorage.getItem(SB_LINK)) return; // nothing changed
+    localStorage.setItem(SB_LINK, JSON.stringify({ name: accounts[user.toLowerCase()].name, code, at: Date.now() }));
+    sbLastCode = code;
+  } catch (e) { }
+}
+{
+  const e0 = enterAs;
+  enterAs = function () { const r = e0.apply(this, arguments); sbShare(); return r; };
+  if (typeof persist === 'function') { const p0 = persist; persist = function () { const r = p0.apply(this, arguments); sbShare(); return r; }; }
+  if (typeof storeAccounts === 'function') { const s0 = storeAccounts; storeAccounts = function () { const r = s0.apply(this, arguments); sbShare(); return r; }; }
+  const sh = show; // the welcome screen counts as signed out
+  show = function (id) { const r = sh.apply(this, arguments); if (id === 'account') sbShare(); return r; };
+  // the save code also changes after a match (stats), so check now and then too; it only writes when it changed
+  setInterval(sbShare, 5000);
+  if (document.readyState === 'complete') sbShare(); else addEventListener('load', () => setTimeout(sbShare, 0));
+}
