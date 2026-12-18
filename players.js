@@ -4300,3 +4300,58 @@ const armorLimit = f => 6 + ((f.def.weight || 1) - 1) * 12; // weight 1.3 → 9.
     try { return base.apply(this, arguments); } finally { src[i] = c; }
   };
 }
+
+// ----- SakuraBox sign-in handoff -----
+// SakuraBox leaves a note in localStorage ("sakurabox.handoff") just before it opens MPC Smash:
+// {"v":1,"game":"smash","name":"...","code":"...","sakurabox":"...","at":1734450000000}
+// If it's for this game and less than 2 minutes old, it's removed straight away and used once:
+//  - a save code is loaded just like "I have a save code" (signs in, skips the welcome screen)
+//  - no code, but a name that matches an account on this computer: signs in to that account
+//  - otherwise: the normal welcome screen, with a short "SakuraBox couldn't sign you in" message
+const SB_KEY = 'sakurabox.handoff', SB_MAX_AGE = 2 * 60 * 1000;
+function sbReadHandoff() {
+  let raw = null;
+  try { raw = localStorage.getItem(SB_KEY); } catch (e) { return null; }
+  if (!raw) return null;
+  let h = null;
+  try { h = JSON.parse(raw); } catch (e) { }
+  if (!h || h.game !== 'smash') return null;              // not for this game: leave it alone
+  const age = Date.now() - Number(h.at);
+  if (!isFinite(age) || age < -60000 || age > SB_MAX_AGE) return null; // too old (or no time on it)
+  try { localStorage.removeItem(SB_KEY); } catch (e) { }   // used once, then gone
+  return h;
+}
+function sbFail(why) {
+  if (why) console.warn('SakuraBox sign-in:', why);
+  try { accForm(null); } catch (e) { }
+  show('account');
+  let m = $('sbMsg');
+  if (!m) {
+    m = document.createElement('div'); m.id = 'sbMsg';
+    m.style.cssText = 'margin:0 0 12px;padding:8px 12px;border-radius:10px;background:rgba(230,57,70,.12);color:#c1121f;font-weight:700;text-align:center';
+    const choice = $('accChoice');
+    if (choice && choice.parentNode) choice.parentNode.insertBefore(m, choice); else document.querySelector('#account')?.prepend(m);
+  }
+  m.textContent = "SakuraBox couldn't sign you in. Log in or use your save code.";
+  m.style.display = '';
+  tone(110, 0.2, 'square', 0.05);
+}
+function sbHandoff() {
+  const h = sbReadHandoff(); if (!h) return;
+  const code = typeof h.code === 'string' ? h.code.trim() : '';
+  const name = typeof h.name === 'string' ? h.name.trim() : '';
+  if (code) {
+    try { const msg = loadSaveCode(code); try { accForm(null); } catch (e) { } toast('🌸 SakuraBox · ' + msg); }
+    catch (err) { sbFail(err && err.message); }
+    return;
+  }
+  const a = name && accounts[name.toLowerCase()];
+  if (a) { enterAs(a.name); toast(`🌸 SakuraBox · Welcome back, ${a.name}!`); return; }
+  sbFail(name ? `no account called "${name}" on this computer` : 'no save code and no name');
+}
+{ // the message disappears once someone signs in
+  const base = enterAs;
+  enterAs = function () { const m = $('sbMsg'); if (m) m.style.display = 'none'; return base.apply(this, arguments); };
+}
+// run once everything has loaded, so every part of the game is ready when the account opens
+if (document.readyState === 'complete') sbHandoff(); else addEventListener('load', sbHandoff);
